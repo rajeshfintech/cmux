@@ -22,6 +22,13 @@ extension CMUXCLI {
         /// Used to seed lastColumnSurfaceId when select-layout main-vertical
         /// is called after the first split.
         var lastSplitSurface: [String: String] = [:]
+        /// claude-teams overflow: lead workspace ID -> overflow workspace IDs,
+        /// in creation order. Teammates past the lead workspace's pane cap
+        /// open in these workspaces instead of shrinking the lead's column.
+        var teamOverflowWorkspaces: [String: [String]] = [:]
+        /// claude-teams overflow: overflow workspace ID -> teammate surface IDs,
+        /// in creation order. The order decides where the next split goes.
+        var teamOverflowSurfaces: [String: [String]] = [:]
 
         /// Custom decoder so older store files missing newer keys
         /// (mainVerticalLayouts, lastSplitSurface) decode gracefully
@@ -32,6 +39,8 @@ extension CMUXCLI {
             hooks = try container.decodeIfPresent([String: String].self, forKey: .hooks) ?? [:]
             mainVerticalLayouts = try container.decodeIfPresent([String: MainVerticalState].self, forKey: .mainVerticalLayouts) ?? [:]
             lastSplitSurface = try container.decodeIfPresent([String: String].self, forKey: .lastSplitSurface) ?? [:]
+            teamOverflowWorkspaces = try container.decodeIfPresent([String: [String]].self, forKey: .teamOverflowWorkspaces) ?? [:]
+            teamOverflowSurfaces = try container.decodeIfPresent([String: [String]].self, forKey: .teamOverflowSurfaces) ?? [:]
         }
 
         init() {}
