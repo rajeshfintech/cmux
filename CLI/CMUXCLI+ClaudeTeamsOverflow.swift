@@ -112,7 +112,15 @@ extension CMUXCLI {
                     params["group_id"] = groupId
                     params["group_placement"] = "end"
                 }
-                let created = try client.sendV2(method: "workspace.create", params: params)
+                let created: [String: Any]
+                do {
+                    created = try client.sendV2(method: "workspace.create", params: params)
+                } catch let error as CLIError where error.v2Code == "not_found" && params["group_id"] != nil {
+                    // The group was removed after the lookup; nothing was created.
+                    params["group_id"] = nil
+                    params["group_placement"] = nil
+                    created = try client.sendV2(method: "workspace.create", params: params)
+                }
                 guard let newWorkspaceId = created["workspace_id"] as? String else {
                     throw CLIError(message: "workspace.create did not return workspace_id")
                 }

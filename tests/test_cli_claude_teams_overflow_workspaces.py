@@ -55,6 +55,7 @@ class FakeCmuxState:
         self.groups: list[dict] = []
         self.group_create_calls: list[dict] = []
         self.groups_supported = True
+        self.group_vanishes_before_create = False
         self.workspaces: list[dict] = [
             {"id": LEAD_WORKSPACE_ID, "ref": "workspace:1", "index": 1, "title": "demo-team"}
         ]
@@ -164,6 +165,8 @@ class FakeCmuxState:
                 self.create_calls.append(dict(params))
                 group = None
                 if params.get("group_id") is not None:
+                    if self.group_vanishes_before_create:
+                        self.groups = []
                     group = next((g for g in self.groups if g["id"] == params["group_id"]), None)
                     if group is None:
                         raise LookupError("not_found: Group not found")
@@ -509,11 +512,15 @@ def run_group_case(root: Path, cli_path: str, label: str, setup) -> list[str]:
     overflow_ws = [ws["id"] for ws in st.workspaces if ws["id"] != LEAD_WORKSPACE_ID]
     check(len(set(ids)) == 3 and len(overflow_ws) == 2,
           f"expected 3 teammates and 2 overflow workspaces, got {ids} in {overflow_ws}", failures)
+    if st.group_vanishes_before_create:
+        return [f"{label}: {f}" for f in failures]
     if not st.groups_supported:
         check(all("group_id" not in c for c in st.create_calls),
               f"no group to name in workspace.create: {st.create_calls}", failures)
         return [f"{label}: {f}" for f in failures]
 
+    check(all(c.get("group_placement") == "end" and c.get("focus") is False for c in st.create_calls),
+          f"grouped workspaces should open last and unfocused: {st.create_calls}", failures)
     check(len(st.group_create_calls) == (0 if groups_before else 1),
           f"unexpected workspace.group.create calls: {st.group_create_calls}", failures)
     check(len(st.groups) == 1, f"expected one group, got {st.groups}", failures)
@@ -540,7 +547,7 @@ def main() -> int:
         (root / "b").mkdir()
         (root / "c").mkdir()
         (root / "d").mkdir()
-        for name in ("e", "f", "g"):
+        for name in ("e", "f", "g", "h"):
             (root / name).mkdir()
         failures += run_overflow_case(root / "a", cli_path)
         failures += run_teardown_case(root / "d", cli_path)
@@ -549,6 +556,8 @@ def main() -> int:
                                    lambda st: st.add_group("mine", [LEAD_WORKSPACE_ID]))
         failures += run_group_case(root / "g", cli_path, "groups unavailable",
                                    lambda st: setattr(st, "groups_supported", False))
+        failures += run_group_case(root / "h", cli_path, "group removed mid-spawn",
+                                   lambda st: setattr(st, "group_vanishes_before_create", True))
         failures += run_no_overflow_case(root / "b", cli_path, "cap 0 disables overflow",
                                          {"CMUX_CLAUDE_TEAMS_CMUX_BIN": cli_path,
                                           "CMUX_CLAUDE_TEAMS_MAX_PANES": "0"})
