@@ -30010,6 +30010,7 @@ struct CMUXCLI {
 
             var direction: String
             var anchoredCallerSurfaceId: String?
+            var usedTeamLayoutAnchor = false
             if parsed.hasFlag("-h") {
                 direction = parsed.hasFlag("-b") ? "left" : "right"
             } else {
@@ -30030,11 +30031,46 @@ struct CMUXCLI {
                 target = (wsId, nil, anchoredTarget.targetSurfaceId)
                 direction = anchoredTarget.direction
                 anchoredCallerSurfaceId = anchoredTarget.callerSurfaceId
+                usedTeamLayoutAnchor = true
             } else {
                 // Resolve an ordinary target only after attempting the managed
                 // layout anchor. This lets a stale -t pane/surface fall back to
                 // the live leader when a teammate was closed outside the shim.
                 target = try tmuxResolveSurfaceTarget(parsed.value("-t"), client: client)
+            }
+
+            // claude-teams: past the lead workspace's pane cap, the teammate
+            // opens in an overflow workspace instead of shrinking the column.
+            if !isOMXHud,
+               usedTeamLayoutAnchor,
+               let cap = claudeTeamsOverflowCap(),
+               let overflow = try claudeTeamsOverflowSpawn(
+                    leadWorkspaceId: target.workspaceId,
+                    cap: cap,
+                    workingDirectory: parsed.value("-c")
+                        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .flatMap { $0.isEmpty ? nil : resolvePath($0) },
+                    client: client
+               ) {
+                if let text = tmuxShellCommandText(commandTokens: parsed.positional, cwd: parsed.value("-c")) {
+                    _ = try client.sendV2(method: "surface.send_text", params: [
+                        "workspace_id": overflow.workspaceId,
+                        "surface_id": overflow.surfaceId,
+                        "text": text
+                    ])
+                }
+                if parsed.hasFlag("-P") {
+                    let context = try tmuxFormatContext(
+                        workspaceId: overflow.workspaceId,
+                        paneId: overflow.paneId,
+                        surfaceId: overflow.surfaceId,
+                        client: client,
+                        tmuxSocketOverride: socketOverride
+                    )
+                    let fallback = context["pane_id"] ?? overflow.surfaceId
+                    print(tmuxRenderFormat(parsed.value("-F"), context: context, fallback: fallback))
+                }
+                break
             }
 
             // tmux semantics: the new pane takes focus unless -d ("don't focus
@@ -30172,6 +30208,13 @@ struct CMUXCLI {
         case "kill-pane", "killp":
             let parsed = try parseTmuxArguments(rawArgs, valueFlags: ["-t"], boolFlags: [])
             let target = try tmuxResolveSurfaceTarget(parsed.value("-t"), client: client)
+            if try claudeTeamsCloseFinishedOverflowWorkspace(
+                workspaceId: target.workspaceId,
+                closingSurfaceId: target.surfaceId,
+                client: client
+            ) {
+                break
+            }
             _ = try client.sendV2(method: "surface.close", params: [
                 "workspace_id": target.workspaceId,
                 "surface_id": target.surfaceId
@@ -30309,10 +30352,25 @@ struct CMUXCLI {
             } else {
                 workspaceId = try tmuxResolveWorkspaceTarget(parsed.value("-t"), client: client)
             }
-            let payload = try client.sendV2(method: "pane.list", params: ["workspace_id": workspaceId])
-            let panes = payload["panes"] as? [[String: Any]] ?? []
-            let containerFrame = payload["container_frame"] as? [String: Any]
-            for pane in panes {
+            // A claude-teams lead's window also reports the teammates that
+            // overflowed into companion workspaces, so the lead sees them all.
+            var paneSources: [(workspaceId: String, panes: [[String: Any]], containerFrame: [String: Any]?)] = []
+            for listedWorkspaceId in [workspaceId] + claudeTeamsOverflowWorkspaceIds(leadWorkspaceId: workspaceId) {
+                let payload: [String: Any]
+                if listedWorkspaceId == workspaceId {
+                    payload = try client.sendV2(method: "pane.list", params: ["workspace_id": listedWorkspaceId])
+                } else if let overflowPayload = try? client.sendV2(method: "pane.list", params: ["workspace_id": listedWorkspaceId]) {
+                    payload = overflowPayload
+                } else {
+                    continue
+                }
+                paneSources.append((
+                    listedWorkspaceId,
+                    payload["panes"] as? [[String: Any]] ?? [],
+                    payload["container_frame"] as? [String: Any]
+                ))
+            }
+            for (workspaceId, panes, containerFrame) in paneSources { for pane in panes {
                 // Dock panes are real cmux state, but they are outside the
                 // workspace split tree and cannot be tmux split targets.
                 guard pane["dock_scope"] == nil else { continue }
@@ -30335,7 +30393,7 @@ struct CMUXCLI {
                 }
                 let fallback = context["pane_id"] ?? paneId
                 print(tmuxRenderFormat(parsed.value("-F"), context: context, fallback: fallback))
-            }
+            } }
 
         case "rename-window", "renamew":
             let parsed = try parseTmuxArguments(rawArgs, valueFlags: ["-t"], boolFlags: [])
