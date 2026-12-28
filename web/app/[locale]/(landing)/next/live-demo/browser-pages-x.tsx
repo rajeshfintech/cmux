@@ -3,6 +3,23 @@
 import { useId, useRef, useState } from "react";
 import { XMark } from "./brand-marks";
 
+const STEIPETE_AVATAR = "/avatars/steipete.jpg";
+const X_DEFAULT_AVATAR = "/next/live/x-default-avatar.png";
+
+function PhotoAvatar({ src, size }: { src: string; size: number }) {
+  return (
+    <img
+      src={src}
+      alt=""
+      width={size}
+      height={size}
+      className="x-portrait-av x-photo-av"
+      style={{ width: size, height: size }}
+      aria-hidden="true"
+    />
+  );
+}
+
 function VerifiedBadge({ size = 13 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 22 22" fill="none" aria-hidden="true" className="x-ver-svg">
@@ -11,44 +28,6 @@ function VerifiedBadge({ size = 13 }: { size?: number }) {
         fill="#1d9bf0"
       />
       <path d="M9.662 14.85l-3.429-3.428 1.293-1.302 2.072 2.072 4.4-4.794 1.347 1.246z" fill="#fff" />
-    </svg>
-  );
-}
-
-function PortraitAvatar({
-  size = 30,
-  bgTop,
-  bgBottom,
-  skin,
-  hair,
-  shirt,
-}: {
-  size?: number;
-  bgTop: string;
-  bgBottom: string;
-  skin: string;
-  hair: string;
-  shirt: string;
-}) {
-  const uid = useId();
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 36 36"
-      className="x-portrait-av"
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id={`${uid}-bg`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor={bgTop} />
-          <stop offset="100%" stopColor={bgBottom} />
-        </linearGradient>
-      </defs>
-      <circle cx="18" cy="18" r="18" fill={`url(#${uid}-bg)`} />
-      <path d="M5.5 34.5c2-6.5 6.8-9.5 12.5-9.5s10.5 3 12.5 9.5" fill={shirt} />
-      <circle cx="18" cy="15.5" r="6.3" fill={skin} />
-      <path d="M11.6 15.2c0-4.4 2.8-7.4 6.5-7.4 3.6 0 6.3 2.8 6.3 7.2-.9-2.2-2.7-3.4-6.2-3.4-3.2 0-5.4 1.1-6.6 3.6Z" fill={hair} />
     </svg>
   );
 }
@@ -353,7 +332,7 @@ function XRightAside() {
         </button>
         <button type="button" className="x-trend">
           <span>Developer Tools · Trending</span>
-          <b>GPT-6.1 Sol</b>
+          <b>cmux v2</b>
           <i>38.6K posts</i>
         </button>
         <button type="button" className="x-trend">
@@ -366,7 +345,7 @@ function XRightAside() {
       <div className="x-aside-card">
         <h4>Who to follow</h4>
         <div className="x-follow-row">
-          <PortraitAvatar size={26} bgTop="#2563eb" bgBottom="#1e3a8a" skin="#f1c5a4" hair="#1c1917" shirt="#0f172a" />
+          <PhotoAvatar src={X_DEFAULT_AVATAR} size={26} />
           <div>
             <b>Maya Lin</b>
             <span>@mayalin</span>
@@ -381,7 +360,7 @@ function XRightAside() {
           </button>
         </div>
         <div className="x-follow-row">
-          <PortraitAvatar size={26} bgTop="#0f766e" bgBottom="#134e4a" skin="#d8a27c" hair="#18181b" shirt="#1f2937" />
+          <PhotoAvatar src={X_DEFAULT_AVATAR} size={26} />
           <div>
             <b>Sam Rivera</b>
             <span>@samriv</span>
@@ -466,7 +445,7 @@ export function XHomePage() {
             <div className="x-post-head">
               <button type="button" className="x-author-link">cmux</button>
               <VerifiedBadge size={12.5} />
-              <span className="x-handle">@cmux · 4h</span>
+              <span className="x-handle">@cmux · 2h</span>
               <span className="x-head-right">
                 <button type="button" className="x-head-ic-btn" aria-label="Explain with Grok">
                   <GrokSlashIcon size={12.5} />
@@ -477,71 +456,32 @@ export function XHomePage() {
               </span>
             </div>
             <div className="x-post-text">
-              <p>This is us.</p>
               <p>
-                We built one native Mac workspace for Ghostty terminals, full Chromium tabs, and
-                parallel coding agents.
-              </p>
-              <p>
-                Zero window juggling across 6 active branches.{" "}
-                <button type="button" className="x-show-more">Show more</button>
+                Native Ghostty terminals, parallel agent chats (Codex, Claude Code, Gemini), and
+                built-in Chromium tabs side by side in one Mac workspace, with Chief coordinating
+                across branches.
               </p>
             </div>
 
             <div className="x-quote-card">
               <div className="x-quote-head">
-                <PortraitAvatar size={15} bgTop="#384457" bgBottom="#171d28" skin="#e4ba99" hair="#1c1917" shirt="#334155" />
-                <button type="button" className="x-author-link">max</button>
+                <PhotoAvatar src={STEIPETE_AVATAR} size={15} />
+                <button type="button" className="x-author-link">Peter Steinberger</button>
                 <VerifiedBadge size={11} />
-                <span className="x-handle">@maxhirsch · Dec 5</span>
+                <span className="x-handle">@steipete</span>
               </div>
               <div className="x-quote-text">
-                New native workspace &ldquo;cmux NEXT&rdquo; just hit #1 on developer tools...
-              </div>
-              <div className="x-appstore-preview">
-                <div className="x-as-top">
-                  <span className="x-as-icon">
-                    <img src="/next/icon-96.webp" alt="" width={26} height={26} />
-                  </span>
-                  <div className="x-as-title-col">
-                    <b>cmux NEXT</b>
-                    <span>Terminals, Browser &amp; Agents</span>
-                  </div>
-                  <button type="button" className="x-as-get">Get</button>
-                </div>
-                <div className="x-as-stats">
-                  <div>
-                    <i>12K RATINGS</i>
-                    <span>4.9 ★★★★★</span>
-                  </div>
-                  <div>
-                    <i>CHART</i>
-                    <span>#1 Dev Tools</span>
-                  </div>
-                  <div>
-                    <i>PLATFORM</i>
-                    <span>macOS Native</span>
-                  </div>
-                </div>
-                <div className="x-as-tiles">
-                  <div className="x-as-tile rose">
-                    <b>SPLIT EVERYTHING</b>
-                    <span>Ghostty + Chromium + Opus</span>
-                  </div>
-                  <div className="x-as-tile dark">
-                    <b>CHIEF AGENTS</b>
-                    <span>Spawn workspaces in 1 message</span>
-                  </div>
-                </div>
+                I&apos;m late to the party, but cmux is great. Current split: Codex Mac app for
+                knowledge work, learning, reading; cmux + Codex CLI for coding.
               </div>
             </div>
 
-            <XEngagementRow replies={84} reposts={42} likes={1400} views="98K" />
+            <XEngagementRow replies={34} reposts={68} likes={940} views="74K" />
           </div>
         </article>
 
         <article className="x-post">
-          <PortraitAvatar size={28} bgTop="#2563eb" bgBottom="#1e3a8a" skin="#f1c5a4" hair="#1c1917" shirt="#0f172a" />
+          <PhotoAvatar src={X_DEFAULT_AVATAR} size={28} />
           <div className="x-post-body">
             <div className="x-post-head">
               <button type="button" className="x-author-link">Maya Lin</button>

@@ -159,7 +159,7 @@ function NewTabOmnibar({
             inputRef.current?.focus({ preventScroll: true });
           }}
         >
-          <PackIcon name="search" size={16} className="cm-nt-search-ic" />
+          <PackIcon name="search" size={19.5} className="cm-nt-search-ic" />
           <input
             ref={inputRef}
             type="text"
@@ -231,7 +231,7 @@ function NewTabOmnibar({
 
       <div className="cm-browser-trail">
         <button type="button" className="cm-bar-btn" aria-label="Extensions">
-          <PackIcon name="extensions" size={28} />
+          <PackIcon name="extensions" size={24} />
         </button>
         <button type="button" className="cm-bar-btn cm-profile-btn" aria-label="Browser profile">
           <span className="cm-profile-badge">D</span>
@@ -430,7 +430,10 @@ export function NewTabPane({
                     type="button"
                     className={`cm-nt-model-btn${modelPickerOpen ? " active" : ""}`}
                     data-tour="nt-model-btn"
-                    onClick={onToggleModelPicker}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleModelPicker();
+                    }}
                     aria-expanded={modelPickerOpen}
                   >
                     <ProviderInlineMark provider={selectedModel.provider} />

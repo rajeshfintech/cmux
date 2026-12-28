@@ -162,6 +162,8 @@ SIGNATURES = (
         r"|The hosted runner encountered an error",
         "the runner went away mid-job"),
     sig("disk-full", MACHINE, r"No space left on device", "the runner's disk is full"),
+    # scripts/ci/overmac-shell.py's last line when the Mac did not answer it for its whole retry (run 51594221511).
+    sig("machine-stalled", MACHINE, r"^overmac-shell: machine stalled: ", "the Mac was too overloaded to run the step"),
     # scripts/select-ci-xcode.sh on a Mac without the Xcode the job pins. The
     # marker is today's text; the anchored messages are what a pull request
     # branched before it prints (the classifier runs main's copy on any head).
@@ -1279,6 +1281,22 @@ def gate(gh: GitHub | None, run: Mapping) -> tuple[bool, str]:
 
     Only that case says False, decided by the same rule act() uses (a comment by pr_status.BOTS holding MARKER),
     with one comments read (gh.comments, as act() makes). Anything else, or anything unread, says True."""
+    if run.get("conclusion") == "cancelled" and gh is not None:
+        # A cancelled run its pull request has moved past (a newer head, or closed): main() reads no jobs for it
+        # (moved_past(), bare_report()), and act() can then only mark this bot's own comment pending, or skip.
+        # Most controller dispatches are these: 81 of the 120 attribute runs queued on 2026-12-14 08:47Z were for
+        # cancelled runs, waiting behind each other on the secret JIT pool.
+        try:
+            pr, pull = run_pull(gh, run)
+            if moved_past(run, (pr, pull)):
+                if not pr or pull.get("state") != "open":
+                    return False, "cancelled, and its pull request is closed or not found: nothing to update"
+                if not any(MARKER in str(c.get("body") or "") and (c.get("user") or {}).get("login") in pr_status.BOTS
+                           for c in gh.comments(pr)):
+                    return False, f"cancelled, #{pr} moved past it and has no comment of this bot's"
+                return True, f"cancelled, #{pr} moved past it: attribute marks this bot's comment pending"
+        except Exception as error:  # noqa: BLE001 - any failure to read means attribute decides
+            return True, f"cancelled run's pull request unreadable ({code(error)}): attribute reads it"
     if run.get("conclusion") != "success":
         return True, f"concluded {run.get('conclusion')}: attribute reads the failures"
     repo = gh.repo if gh else os.environ.get("GITHUB_REPOSITORY", "")
@@ -1344,7 +1362,8 @@ def main(argv: list[str]) -> int:
     classify.add_argument("--run-id", type=int)
     classify.add_argument("--log", action="append", default=[],
                           help="classify these saved job logs instead of a run (repeatable)")
-    sub.add_parser("gate", help="whether act could write anything for the workflow_run event (GITHUB_OUTPUT need=)")
+    gate_parser = sub.add_parser("gate", help="whether act could write anything for the run (GITHUB_OUTPUT need=)")
+    gate_parser.add_argument("--run-id", type=int, help="default: the workflow_run event (a controller dispatch names its run)")
     run_act = sub.add_parser("act", help="classify, then write the summary and PR comment and re-run machine failures")
     run_act.add_argument("--run-id", type=int, help="default: the workflow_run event")
     run_act.add_argument("--dry-run", action="store_true", help="print the writes instead of making them")
@@ -1360,7 +1379,7 @@ def main(argv: list[str]) -> int:
     gh = GitHub(args.repo, token, read_token=os.environ.get("READ_TOKEN") or "") if token else None
     if args.command == "gate":
         try:
-            need, why = gate(gh, load_run(None, None))
+            need, why = gate(gh, load_run(gh if args.run_id else None, args.run_id))
         except (SystemExit, Exception) as error:  # noqa: BLE001 - the gate never fails: attribute decides
             need, why = True, f"could not read the event ({code(error)})"
         output = os.environ.get("GITHUB_OUTPUT")

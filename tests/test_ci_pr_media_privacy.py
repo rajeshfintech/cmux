@@ -71,6 +71,35 @@ class FindingsTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(kinds(text), [])
 
+    def test_machine_ip_addresses_are_flagged(self) -> None:
+        # 2026-12-13: an httpbin page's "origin" showed a machine address in four
+        # PR stills, and no pattern matched an address (203.0.113.x is documentation space).
+        for text in (
+            '"origin": "8.8.4.4",',
+            "Connection to 34.120.7.9 port 22",
+            "tailnet 100.101.102.103",
+            "http://52.1.2.3:8080/",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(kinds(text), ["ip-address"])
+
+    def test_versions_and_unroutable_addresses_are_not_flagged(self) -> None:
+        for text in (
+            "Chrome/159.0.0.0 Safari/537.36",
+            "Intel Mac OS X 10_15_7",
+            "v1.2.3.4",
+            "build 26.5.1.2.3",
+            "127.0.0.1:8080",
+            "192.168.1.20",
+            "10.0.0.5",
+            "172.16.4.2",
+            "203.0.113.7",
+            "0.0.0.0",
+            "256.1.1.1",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(kinds(text), [])
+
     def test_each_hit_names_its_kind_and_line(self) -> None:
         hits = privacy.findings(["clean", "• /Users/cmux"], list(privacy.GENERIC_PATTERNS))
         self.assertEqual([(hit["kind"], hit["line"]) for hit in hits], [("capture-account", 2)])
@@ -191,6 +220,16 @@ def fake_ocr(local: Path) -> list[str]:
     if "broken" in local.name:
         raise RuntimeError("OCR exited 4")
     return ["cmux@cmux7s-Mac-mini ~ %"] if "leak" in local.name else ["ok"]
+
+
+@contextlib.contextmanager
+def expect_ocr_retries(case: unittest.TestCase):
+    """Run the OCR subprocesses and check both backoffs without waiting 40 seconds."""
+    # Keep the real clock for subprocess timeouts and the scan budget.
+    with mock.patch.object(privacy, "time", wraps=time) as clock:
+        clock.sleep.return_value = None
+        yield
+    case.assertEqual(clock.sleep.call_args_list, [mock.call(10), mock.call(30)])
 
 
 class CheckFilesTests(unittest.TestCase):
@@ -481,6 +520,26 @@ class ApplyTests(RepoCase):
         self.assertTrue(actions["ui-lab/leak.png"].startswith("reported, not removed"))
         self.assertIn("11/leak.gif (PR #11) shows", out)
 
+    def test_an_apps_pull_request_counts_as_an_agents(self) -> None:
+        # Lanes open PRs through many GitHub Apps that PR_MEDIA_AGENT_AUTHORS does not list.
+        start = self.commit({"README.md": "hi"})
+        end = self.commit({"10/leak.png": "x", "11/leak.png": "x"})
+        report, _ = self.scan(start, end, apply=True, authors={10: "yap-goblin-9000[bot]", 11: "austinywang"})
+        paths = self.remote_paths()
+        self.assertNotIn("10/leak.png", paths)
+        self.assertIn("11/leak.png", paths)
+
+    def test_the_author_lookup_marks_an_app_as_a_bot(self) -> None:
+        answer = json.dumps({"data": {"repository": {
+            "p10": {"author": {"login": "yap-goblin-9000", "__typename": "Bot"}},
+            "p11": {"author": {"login": "austinywang", "__typename": "User"}},
+        }}})
+        done = subprocess.CompletedProcess([], 0, stdout=answer, stderr="")
+        with mock.patch.object(privacy.subprocess, "run", return_value=done) as run:
+            authors = privacy.github_authors([10, 11], "manaflow-ai/cmux")
+        self.assertIn("__typename", run.call_args.args[0][-1])
+        self.assertEqual(authors, {10: "yap-goblin-9000[bot]", 11: "austinywang"})
+
     def test_a_failed_author_lookup_keeps_every_pull_request_file(self) -> None:
         start = self.commit({"README.md": "hi"})
         end = self.commit({"10/leak.png": "x", "12/leak.png": "x"})
@@ -556,7 +615,7 @@ class ApplyTests(RepoCase):
         self.ocr.write_text("#!/bin/sh\nexit 4\n")
         argv = ["--repo", str(self.work), "--from", start, "--to", end, "--ocr", str(self.ocr)]
         quiet = {**GIT_ENV, "GITHUB_STEP_SUMMARY": "", "GITHUB_OUTPUT": "", "PR_MEDIA_PRIVATE_TERMS": ""}
-        with contextlib.redirect_stdout(io.StringIO()), mock.patch.dict(os.environ, quiet):
+        with expect_ocr_retries(self), contextlib.redirect_stdout(io.StringIO()), mock.patch.dict(os.environ, quiet):
             self.assertEqual(privacy.main(argv, lookup=lambda _numbers: {}), 1)
 
     def test_a_crash_exits_above_one_so_the_marker_holds(self) -> None:
@@ -804,7 +863,7 @@ class GatePreflightTests(unittest.TestCase):
         tool = self.root / "crash.sh"
         tool.write_text("#!/bin/sh\nexit 1\n")
         tool.chmod(0o755)
-        with self.assertRaises(SystemExit) as raised:
+        with expect_ocr_retries(self), self.assertRaises(SystemExit) as raised:
             self.preflight(PR_MEDIA_PRIVATE_TERMS='["glow-box"]', PR_MEDIA_PRIVACY_OCR=str(tool))
         self.assertIn("could not read the canary", str(raised.exception))
 
@@ -890,8 +949,9 @@ class TesseractToolTests(unittest.TestCase):
         shot.write_text("BROKEN")
         self.assertEqual(self.run_tool(shot).returncode, 2)
         self.assertEqual(self.run_tool(self.root / "missing.png").returncode, 2)
-        with mock.patch.dict(os.environ, {"PATH": self.env["PATH"]}), self.assertRaises(RuntimeError):
-            privacy.ocr_file(str(TESSERACT_TOOL), shot)
+        with mock.patch.dict(os.environ, {"PATH": self.env["PATH"]}):
+            with expect_ocr_retries(self), self.assertRaises(RuntimeError):
+                privacy.ocr_file(str(TESSERACT_TOOL), shot)
 
     def test_without_tesseract_the_tool_refuses(self) -> None:
         shot = self.root / "shot.png"
@@ -1371,16 +1431,18 @@ class OcrRetryTests(unittest.TestCase):
         return script
 
     def run_ocr(self, fail_first: int):
-        with tempfile.TemporaryDirectory() as raw, mock.patch.object(privacy, "OCR_RETRY_WAIT_S", (0, 0)):
+        with tempfile.TemporaryDirectory() as raw:
             directory = Path(raw)
             return privacy.ocr_file(str(self.tool(directory, fail_first)), directory / "a.png"), \
                 int((directory / "count").read_text())
 
     def test_a_failed_read_is_retried(self):
-        self.assertEqual(self.run_ocr(2), (["hello"], 3))
+        with expect_ocr_retries(self):
+            self.assertEqual(self.run_ocr(2), (["hello"], 3))
 
     def test_every_try_failing_fails_closed_with_the_retry_named(self):
-        with self.assertRaisesRegex(RuntimeError, r"held unreadable.*Retry when this Mac is less loaded"):
+        with expect_ocr_retries(self), self.assertRaisesRegex(
+                RuntimeError, r"held unreadable.*Retry when this Mac is less loaded"):
             self.run_ocr(3)
 
 
