@@ -6,7 +6,7 @@ import Foundation
 /// handful of teammates each pane is too short to read. Once the lead's
 /// workspace holds `CMUX_CLAUDE_TEAMS_MAX_PANES` teammate panes (default 4),
 /// further teammates open in companion workspaces named "<lead> · team 2",
-/// "· team 3", ..., laid out in two columns.
+/// "· team 3", ..., laid out in two columns, in the lead's workspace group.
 ///
 /// Claude Code addresses a teammate only by its tmux pane id, and pane ids
 /// resolve in any workspace, so respawn-pane, send-keys and kill-pane keep
@@ -103,6 +103,15 @@ extension CMUXCLI {
                 overflowIds.removeAll { (store.teamOverflowSurfaces[$0] ?? []).isEmpty }
                 var params: [String: Any] = ["focus": false]
                 if let workingDirectory { params["cwd"] = workingDirectory }
+                // Grouping is cosmetic: without it the teammate still opens.
+                if let groupId = try? claudeTeamsGroupId(
+                    leadWorkspaceId: leadWorkspaceId,
+                    leadTitle: workspaces[leadWorkspaceId] ?? "",
+                    client: client
+                ) {
+                    params["group_id"] = groupId
+                    params["group_placement"] = "end"
+                }
                 let created = try client.sendV2(method: "workspace.create", params: params)
                 guard let newWorkspaceId = created["workspace_id"] as? String else {
                     throw CLIError(message: "workspace.create did not return workspace_id")
@@ -167,6 +176,27 @@ extension CMUXCLI {
             }
         }
         return true
+    }
+
+    /// The sidebar group that holds the lead's workspace, created around the
+    /// lead when it has none. cmux names the group itself if the title is empty.
+    private func claudeTeamsGroupId(
+        leadWorkspaceId: String,
+        leadTitle: String,
+        client: SocketClient
+    ) throws -> String? {
+        // workspace_id routes both calls to the lead's window.
+        let payload = try client.sendV2(method: "workspace.group.list", params: ["workspace_id": leadWorkspaceId])
+        for group in payload["groups"] as? [[String: Any]] ?? []
+            where (group["member_workspace_ids"] as? [String] ?? []).contains(leadWorkspaceId) {
+            return group["id"] as? String
+        }
+        let created = try client.sendV2(method: "workspace.group.create", params: [
+            "workspace_id": leadWorkspaceId,
+            "name": leadTitle,
+            "child_workspace_ids": [leadWorkspaceId],
+        ])
+        return (created["group"] as? [String: Any])?["id"] as? String
     }
 
     private func claudeTeamsOverflowTitle(leadTitle: String, teamNumber: Int) -> String {
