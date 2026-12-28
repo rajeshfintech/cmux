@@ -16,6 +16,11 @@ With the default cap of 4, a team of 10 opens as:
 | `<lead> · team 3` | teammates 9-10 |
 
 - New workspaces open in the background; focus stays on the lead.
+- Team workspaces join the lead's sidebar group. If the lead has none, cmux
+  creates one named after the lead's workspace, with the lead as its header, so
+  the lead's sidebar row shows the group's name. The group stays after the team
+  ends and is reused; right-click its header and choose Ungroup Workspaces to
+  remove it.
 - A free slot is reused before another workspace is opened. The cap counts every
   pane beside the lead, including ones you opened yourself.
 - A team workspace closes when its last teammate exits. It stays open if you
@@ -38,7 +43,7 @@ CMUX_CLAUDE_TEAMS_MAX_PANES=6 cmux claude-teams
 The setting applies only to `cmux claude-teams`, not to other launchers that use
 the tmux shim.
 
-To build and install the CLI from this branch, see
+To build and install the CLI from a clone, see
 [cmux CLI for Claude teams](../scripts/claude-teams-cli/README.md).
 
 ## Design

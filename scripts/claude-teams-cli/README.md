@@ -1,11 +1,12 @@
 # cmux CLI for Claude teams
 
 Builds the cmux command-line tool from this checkout and installs it beside the
-cmux app, so `claude-teams` launches use the code on this branch. The app itself
+cmux app, so `claude-teams` launches use the code in your clone. The app itself
 is not rebuilt or changed.
 
-What this branch adds: past a set number of teammates, new ones open in
-"<lead> · team 2", "<lead> · team 3" and so on, instead of shrinking every pane.
+What this fork adds: past a set number of teammates, new ones open in
+"<lead> · team 2", "<lead> · team 3" and so on, in the lead's workspace group,
+instead of shrinking every pane.
 See [Claude Teams overflow workspaces](../../docs/claude-teams-overflow.md).
 
 ## Requirements
@@ -19,8 +20,7 @@ See [Claude Teams overflow workspaces](../../docs/claude-teams-overflow.md).
 ## Build
 
 ```sh
-git clone --filter=blob:none --branch feat/claude-teams-overflow-workspaces \
-  https://github.com/rajeshfintech/cmux.git
+git clone --filter=blob:none https://github.com/rajeshfintech/cmux.git
 cd cmux
 ./scripts/claude-teams-cli/build.sh --check   # prerequisites only
 ./scripts/claude-teams-cli/build.sh

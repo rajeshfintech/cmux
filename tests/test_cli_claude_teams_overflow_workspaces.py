@@ -52,6 +52,10 @@ class FakeCmuxState:
         self.rename_calls: list[dict] = []
         self.equalize_calls: list[dict] = []
         self.send_text_calls: list[dict] = []
+        self.groups: list[dict] = []
+        self.group_create_calls: list[dict] = []
+        self.groups_supported = True
+        self.group_vanishes_before_create = False
         self.workspaces: list[dict] = [
             {"id": LEAD_WORKSPACE_ID, "ref": "workspace:1", "index": 1, "title": "demo-team"}
         ]
@@ -107,6 +111,13 @@ class FakeCmuxState:
     def panes_in(self, workspace_id: str) -> list[dict]:
         return [p for p in self.panes if p["workspace_id"] == workspace_id]
 
+    def add_group(self, name: str, members: list[str]) -> dict:
+        index = len(self.groups) + 1
+        group = {"id": f"dd{index:06d}-0000-4000-8000-{index:012d}", "name": name,
+                 "anchor_workspace_id": members[0], "member_workspace_ids": list(members)}
+        self.groups.append(group)
+        return group
+
     def initial_surface_of(self, workspace_id: str) -> str:
         return self.panes_in(workspace_id)[0]["surface_ids"][0]
 
@@ -142,12 +153,29 @@ class FakeCmuxState:
                 return {"windows": [{"id": WINDOW_ID, "ref": "window:1",
                                      "workspace_id": self.current_workspace_id,
                                      "workspace_ref": self._workspace(self.current_workspace_id)["ref"]}]}
+            if method.startswith("workspace.group.") and not self.groups_supported:
+                raise LookupError(f"Unsupported fake cmux method: {method}")
+            if method == "workspace.group.list":
+                return {"groups": [dict(g) for g in self.groups]}
+            if method == "workspace.group.create":
+                self.group_create_calls.append(dict(params))
+                return {"group": self.add_group(params["name"], params["child_workspace_ids"]),
+                        "created": True}
             if method == "workspace.create":
                 self.create_calls.append(dict(params))
+                group = None
+                if params.get("group_id") is not None:
+                    if self.group_vanishes_before_create:
+                        self.groups = []
+                    group = next((g for g in self.groups if g["id"] == params["group_id"]), None)
+                    if group is None:
+                        raise LookupError("not_found: Group not found")
                 index = len(self.create_calls) + 1  # never reused after a close
                 ws_id = f"cc{index:06d}-0000-4000-8000-{index:012d}"
                 ws = {"id": ws_id, "ref": f"workspace:{index}", "index": index, "title": "Terminal"}
                 self.workspaces.append(ws)
+                if group is not None:
+                    group["member_workspace_ids"].append(ws_id)
                 pane, surface = self._add_pane(ws_id, "shell")
                 if params.get("focus") is True:
                     self.current_workspace_id = ws_id
@@ -466,6 +494,45 @@ def run_teardown_case(root: Path, cli_path: str) -> list[str]:
     return [f"teardown case: {f}" for f in failures]
 
 
+def run_group_case(root: Path, cli_path: str, label: str, setup) -> list[str]:
+    """Overflow workspaces share the lead's group, whoever made the group."""
+    failures: list[str] = []
+    sc = Scenario(root, cli_path, {"CMUX_CLAUDE_TEAMS_CMUX_BIN": cli_path,
+                                   "CMUX_CLAUDE_TEAMS_MAX_PANES": "1"})
+    st = sc.state
+    setup(st)
+    groups_before = len(st.groups)
+    try:
+        ids = [sc.spawn_teammate() for _ in range(3)]
+    except AssertionError as exc:
+        sc.close()
+        return [f"{label}: {exc}"]
+    sc.close()
+
+    overflow_ws = [ws["id"] for ws in st.workspaces if ws["id"] != LEAD_WORKSPACE_ID]
+    check(len(set(ids)) == 3 and len(overflow_ws) == 2,
+          f"expected 3 teammates and 2 overflow workspaces, got {ids} in {overflow_ws}", failures)
+    if st.group_vanishes_before_create:
+        return [f"{label}: {f}" for f in failures]
+    if not st.groups_supported:
+        check(all("group_id" not in c for c in st.create_calls),
+              f"no group to name in workspace.create: {st.create_calls}", failures)
+        return [f"{label}: {f}" for f in failures]
+
+    check(all(c.get("group_placement") == "end" and c.get("focus") is False for c in st.create_calls),
+          f"grouped workspaces should open last and unfocused: {st.create_calls}", failures)
+    check(len(st.group_create_calls) == (0 if groups_before else 1),
+          f"unexpected workspace.group.create calls: {st.group_create_calls}", failures)
+    check(len(st.groups) == 1, f"expected one group, got {st.groups}", failures)
+    if st.groups:
+        check(st.groups[0]["member_workspace_ids"] == [LEAD_WORKSPACE_ID, *overflow_ws],
+              f"group should hold the lead, then its overflow workspaces: {st.groups[0]}", failures)
+    if st.group_create_calls:
+        check(st.group_create_calls[0]["name"] == "demo-team",
+              f"group should take the lead's title: {st.group_create_calls[0]}", failures)
+    return [f"{label}: {f}" for f in failures]
+
+
 def main() -> int:
     try:
         cli_path = resolve_cmux_cli()
@@ -480,8 +547,17 @@ def main() -> int:
         (root / "b").mkdir()
         (root / "c").mkdir()
         (root / "d").mkdir()
+        for name in ("e", "f", "g", "h"):
+            (root / name).mkdir()
         failures += run_overflow_case(root / "a", cli_path)
         failures += run_teardown_case(root / "d", cli_path)
+        failures += run_group_case(root / "e", cli_path, "ungrouped lead", lambda st: None)
+        failures += run_group_case(root / "f", cli_path, "lead already grouped",
+                                   lambda st: st.add_group("mine", [LEAD_WORKSPACE_ID]))
+        failures += run_group_case(root / "g", cli_path, "groups unavailable",
+                                   lambda st: setattr(st, "groups_supported", False))
+        failures += run_group_case(root / "h", cli_path, "group removed mid-spawn",
+                                   lambda st: setattr(st, "group_vanishes_before_create", True))
         failures += run_no_overflow_case(root / "b", cli_path, "cap 0 disables overflow",
                                          {"CMUX_CLAUDE_TEAMS_CMUX_BIN": cli_path,
                                           "CMUX_CLAUDE_TEAMS_MAX_PANES": "0"})

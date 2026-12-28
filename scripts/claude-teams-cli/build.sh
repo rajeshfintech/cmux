@@ -75,7 +75,10 @@ if [[ ! -d "$root/GhosttyKit.xcframework" ]]; then
 fi
 
 say "building  : log in $log"
+# Build the locked dependency versions: otherwise Xcode may move to newer ones
+# and rewrite Package.resolved in the checkout.
 if ! xcodebuild -project "$root/cmux.xcodeproj" -scheme cmux-cli \
+    -onlyUsePackageVersionsFromResolvedFile \
     -configuration Release -destination 'platform=macOS' \
     -derivedDataPath "$derived" -quiet \
     CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES build > "$log" 2>&1; then
