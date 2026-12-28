@@ -38,6 +38,9 @@ CMUX_CLAUDE_TEAMS_MAX_PANES=6 cmux claude-teams
 The setting applies only to `cmux claude-teams`, not to other launchers that use
 the tmux shim.
 
+To build and install the CLI from this branch, see
+[cmux CLI for Claude teams](../scripts/claude-teams-cli/README.md).
+
 ## Design
 
 Claude Code addresses a teammate only by its tmux pane id. cmux derives that id
